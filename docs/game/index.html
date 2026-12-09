@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101826">
+  <title>Bolter Birds — Waaagh!를 박살 내라</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Jua&display=swap');
+    :root{color-scheme:dark;--ink:#f7f0df;--gold:#ffcb66;--red:#e75b49;--panel:#111a25}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -15%,#344152 0,#171f2b 47%,#0c121a 100%);color:var(--ink);font-family:"Jua",system-ui,sans-serif;display:grid;place-items:center;padding:22px}
+    .shell{width:min(1100px,100%)}
+    header{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:0 3px 13px}
+    .eyebrow{color:#9eafbc;font:700 10px/1.4 system-ui,sans-serif;letter-spacing:.24em;text-transform:uppercase}
+    h1{font:clamp(27px,5vw,46px)/.98 "Black Ops One",Impact,sans-serif;letter-spacing:.015em;margin:5px 0 0;text-shadow:3px 4px #593c2b}
+    h1 span{color:var(--gold)}
+    .subtitle{font-size:13px;color:#c4c9c6;margin-top:7px}
+    .top-actions{display:flex;align-items:center;gap:9px}
+    .scorebox{border:1px solid #ffffff25;background:#101722b8;border-radius:12px;padding:8px 14px;text-align:center;min-width:76px}
+    .scorebox small{display:block;color:#91a0ac;font:700 9px system-ui,sans-serif;letter-spacing:.14em}
+    .scorebox strong{font:22px "Black Ops One",Impact,sans-serif;color:var(--gold)}
+    button{font:inherit;color:var(--ink);cursor:pointer;border:1px solid #ffffff28;background:#222e3b;border-radius:10px;padding:10px 14px;transition:.16s ease}
+    button:hover{transform:translateY(-2px);border-color:#ffcb66aa;background:#303d49}
+    button:active{transform:translateY(0)}
+    .stage{position:relative;overflow:hidden;border-radius:17px;border:1px solid #ffffff32;box-shadow:0 25px 65px #0008,0 0 0 5px #ffffff08;background:#15202b}
+    canvas{display:block;width:100%;height:auto;aspect-ratio:1000/560;touch-action:none;cursor:crosshair}
+    .hud{position:absolute;inset:13px 14px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+    .badge{font-size:12px;background:#101722c9;border:1px solid #ffffff25;border-radius:9px;padding:7px 10px;color:#e8e3d5}
+    .badge b{color:var(--gold)}
+    .message{position:absolute;left:50%;top:43%;transform:translate(-50%,-50%);pointer-events:none;text-align:center;opacity:0;transition:opacity .2s;background:#111a25eF;border:1px solid #ffcb6680;border-radius:15px;padding:14px 24px;box-shadow:0 12px 30px #0007}
+    .message.show{opacity:1}
+    .message strong{display:block;font:24px "Black Ops One",Impact,sans-serif;color:var(--gold)}
+    .message span{font-size:13px}
+    .message button{display:none;pointer-events:auto;margin-top:10px;background:#e3b84e;color:#242018;border-color:#ffe293;font-weight:bold}
+    footer{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#aab2b6;font-size:12px;margin:13px 3px 0}
+    footer b{color:#e8d8b0}
+    .hint{color:#8d9aa2}
+    @media(max-width:640px){body{padding:12px}.subtitle{font-size:11px}.scorebox{padding:6px 9px;min-width:59px}.scorebox strong{font-size:18px}button{padding:8px 10px;font-size:13px}.hud{inset:8px 8px auto}.badge{font-size:10px;padding:5px 7px}footer{font-size:10px;flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <div class="eyebrow">A very unauthorized siege simulator</div>
+        <h1><span>BOLTER</span> BIRDS</h1>
+        <div class="subtitle">새벽의 전장 · 오크 와아아아! 진지를 무너뜨려라</div>
+      </div>
+      <div class="top-actions">
+        <div class="scorebox"><small>전과</small><strong id="score">0000</strong></div>
+        <button id="reset" aria-label="게임 다시 시작">↻ 다시 하기</button>
+      </div>
+    </header>
+    <section class="stage" aria-label="Bolter Birds 게임">
+      <canvas id="game" width="1000" height="560"></canvas>
+      <div class="hud"><div class="badge">⚔ 전장 <b id="stage-name">01 · 폐허 초소</b></div><div class="badge" id="ammo">탄약 <b>3</b></div></div>
+      <div class="message" id="message"><strong>WAAAGH!</strong><span>다시 도전해 봐, 스페이스 마린!</span><br><button id="next-stage">다음 전장 출격 →</button></div>
+    </section>
+    <footer><span><b>조작</b> 새를 당겨 조준하고 놓으세요 · 오크와 구조물을 맞히면 점수 획득</span><span class="hint">마우스 또는 터치로 플레이</span></footer>
+  </main>
+  <script>
+  (() => {
+    const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+    const scoreEl = document.querySelector("#score"), ammoEl = document.querySelector("#ammo"), message = document.querySelector("#message"), stageEl = document.querySelector("#stage-name"), nextButton = document.querySelector("#next-stage");
+    const W=1000,H=560, ground=493, sling={x:177,y:377}, maxPull=92;
+    let blocks=[], orks=[], shots=[], particles=[], score=0, shotsLeft=3, stageNum=1, dragging=false, drag={x:sling.x,y:sling.y}, active=null, ended=false, last=0, shake=0;
+    const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+    const rand=(a,b)=>a+Math.random()*(b-a);
+    const layouts=[
+      {name:"폐허 초소",blocks:[[661,0,22,76,"metal",2],[752,0,22,76,"metal",2],[706,137,112,18,"wood",2],[684,155,17,52,"wood",1],[823,0,18,98,"metal",2],[903,0,18,98,"metal",2],[832,130,80,17,"wood",2],[853,163,18,52,"wood",1],[813,0,105,29,"wood",2],[632,0,310,22,"stone",3]],orks:[[714,0,24,false],[871,0,28,true],[843,173,20,false]]},
+      {name:"고철 아치",blocks:[[620,0,24,122,"metal",2],[868,0,24,122,"metal",2],[640,122,232,18,"wood",2],[680,140,18,58,"wood",1],[814,140,18,58,"wood",1],[675,198,160,18,"metal",2],[704,216,18,48,"wood",1],[788,216,18,48,"wood",1],[712,264,86,18,"wood",2],[605,0,330,20,"stone",3]],orks:[[655,0,22,false],[835,0,23,false],[744,140,22,true],[755,282,18,false]]},
+      {name:"와아아아 계단",blocks:[[610,0,330,20,"stone",3],[628,20,74,28,"wood",2],[628,48,22,76,"metal",2],[680,48,22,76,"metal",2],[650,124,72,18,"wood",2],[705,20,76,28,"wood",2],[705,48,22,104,"metal",2],[759,48,22,104,"metal",2],[727,152,76,18,"wood",2],[802,20,105,28,"wood",2],[802,48,22,76,"metal",2],[885,48,22,76,"metal",2],[825,124,82,18,"wood",2]],orks:[[652,0,20,false],[754,0,23,true],[858,0,20,false],[728,170,18,false],[866,142,18,false]]},
+      {name:"쌍둥이 감시탑",blocks:[[610,0,334,22,"stone",3],[625,22,20,130,"metal",3],[715,22,20,88,"wood",2],[805,22,20,150,"metal",3],[900,22,20,112,"metal",3],[645,86,70,18,"wood",2],[735,108,70,18,"metal",2],[825,172,75,18,"wood",2],[645,152,255,18,"wood",2],[675,170,18,60,"wood",1],[853,170,18,60,"wood",1],[693,230,160,18,"metal",2]],orks:[[682,0,22,false],[763,0,24,true],[871,0,22,false],[762,250,19,false]]},
+      {name:"대장간 요새",blocks:[[600,0,350,22,"stone",3],[620,22,22,94,"metal",3],[908,22,22,94,"metal",3],[642,116,266,20,"wood",2],[662,136,22,86,"metal",2],[866,136,22,86,"metal",2],[684,222,182,20,"stone",3],[706,242,20,76,"wood",2],[824,242,20,76,"wood",2],[726,318,98,20,"metal",3],[744,338,18,48,"wood",1],[788,338,18,48,"wood",1],[762,386,28,18,"metal",2]],orks:[[650,0,21,false],[882,0,21,false],[775,136,24,false],[795,242,24,true],[775,406,17,false]]}
+    ];
+    function reset(newCampaign=true){
+      if(newCampaign){score=0;stageNum=1;}
+      shotsLeft=Math.min(7,3+Math.floor(stageNum/2));blocks=[];orks=[];shots=[];particles=[];active=null;ended=false;dragging=false;drag={x:sling.x,y:sling.y};shake=0;message.classList.remove("show");
+      const layout=layouts[(stageNum-1)%layouts.length], tier=Math.floor((stageNum-1)/layouts.length);
+      for(const [x,bottom,w,h,kind,hp] of layout.blocks){const strength=hp+Math.min(2,tier);blocks.push({x,y:ground-bottom-h,w,h,kind,hp:strength,max:strength,dead:false,flash:0});}
+      for(const [x,bottom,r,boss] of layout.orks)orks.push({x,y:ground-bottom-r,r,hp:1,boss,dead:false,wave:rand(0,6)});
+      updateUI();
+    }
+    function updateUI(){scoreEl.textContent=String(score).padStart(4,"0");ammoEl.innerHTML=`탄약 <b>${shotsLeft}</b>`;stageEl.textContent=`${String(stageNum).padStart(2,"0")} · ${layouts[(stageNum-1)%layouts.length].name}`;}
+    function pos(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+    canvas.addEventListener("pointerdown",e=>{if(ended||shotsLeft<=0)return;const p=pos(e);if(Math.hypot(p.x-sling.x,p.y-sling.y)<58){dragging=true;drag=p;canvas.setPointerCapture(e.pointerId);}});
+    canvas.addEventListener("pointermove",e=>{if(!dragging)return;const p=pos(e),dx=p.x-sling.x,dy=p.y-sling.y,d=Math.hypot(dx,dy),s=d>maxPull?maxPull/d:1;drag={x:sling.x+dx*s,y:sling.y+dy*s};});
+    canvas.addEventListener("pointerup",()=>{if(!dragging)return;dragging=false;const dx=sling.x-drag.x,dy=sling.y-drag.y;if(Math.hypot(dx,dy)>13){shotsLeft--;active={x:sling.x,y:sling.y,vx:dx*6.6,vy:dy*6.6,r:20,life:0,hit:false,spin:0};shots.push(active);updateUI();}drag={x:sling.x,y:sling.y};});
+    document.querySelector("#reset").addEventListener("click",()=>reset(true));
+    nextButton.addEventListener("click",()=>{if(!ended||orks.some(o=>!o.dead))return;stageNum++;reset(false);});
+    function burst(x,y,color,n=12){for(let i=0;i<n;i++)particles.push({x,y,vx:rand(-170,170),vy:rand(-220,30),life:rand(.35,.8),max:.8,color,size:rand(2,6)});}
+    function circleRect(c,b){const x=clamp(c.x,b.x,b.x+b.w),y=clamp(c.y,b.y,b.y+b.h),dx=c.x-x,dy=c.y-y;return dx*dx+dy*dy<c.r*c.r;}
+    function shootCollisions(s){
+      for(const b of blocks){if(b.dead||!circleRect(s,b))continue;const speed=Math.hypot(s.vx,s.vy);b.hp-=speed>7?2:1;b.flash=.16;score+=50;shake=5;burst(s.x,s.y,b.kind==="metal"?"#ffd16c":"#c98b50",9);s.vx*=.68;s.vy*=.68;if(b.hp<=0){b.dead=true;score+=100;burst(b.x+b.w/2,b.y+b.h/2,b.kind==="metal"?"#aeb8bd":"#bd8150",16);}updateUI();}
+      for(const o of orks){if(o.dead||Math.hypot(s.x-o.x,s.y-o.y)>s.r+o.r)continue;o.dead=true;score+=500;shake=9;burst(o.x,o.y,"#88c943",24);burst(o.x,o.y,"#e7cc9a",12);s.vx*=.78;s.vy*=.78;updateUI();}
+    }
+    function update(dt){
+      dt=Math.min(dt,.032);
+      for(const s of shots){if(s.life<0)continue;s.life+=dt;s.vy+=410*dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.spin+=s.vx*dt*.035;s.vx*=Math.pow(.9995,dt*60);shootCollisions(s);
+        if(s.y+s.r>ground){s.y=ground-s.r;s.vy*=-.32;s.vx*=.72;if(Math.abs(s.vy)<35)s.vy=0;}
+        if(s.life>9||s.x>W+70||s.y>H+60){s.life=-1;if(active===s)active=null;}
+      }
+      for(const b of blocks)if(b.flash>0)b.flash-=dt;
+      for(const o of orks)if(!o.dead)o.wave+=dt*2;
+      particles=particles.filter(p=>p.life>0);for(const p of particles){p.life-=dt;p.vy+=340*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;}
+      if(shake>0)shake=Math.max(0,shake-dt*25);
+      if(!ended&&!active&&shotsLeft===0&&shots.every(s=>s.life<0))finish(false);
+      if(!ended&&orks.every(o=>o.dead))finish(true);
+    }
+    function finish(win){ended=true;message.querySelector("strong").textContent=win?"VICTORY!":"WAAAGH!";message.querySelector("span").textContent=win?`전장 ${stageNum} 확보! 다음 요새가 기다립니다.`:"탄약이 바닥났습니다. 다시 도전해 보세요.";nextButton.style.display=win?"inline-block":"none";message.classList.add("show");}
+    function rr(x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();}}
+    function background(){
+      const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,"#263a50");g.addColorStop(.62,"#718194");g.addColorStop(1,"#c49b70");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+      // distant ash clouds and two moons
+      for(let i=0;i<7;i++){const x=(i*179+38)%W,y=54+(i%3)*48;ctx.fillStyle=`rgba(31,45,61,${.09+(i%2)*.04})`;ctx.beginPath();ctx.ellipse(x,y,78,19,0,0,Math.PI*2);ctx.fill();}
+      ctx.fillStyle="#d6d1bd";ctx.globalAlpha=.8;ctx.beginPath();ctx.arc(821,94,31,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;ctx.fillStyle="#aab2ae";ctx.beginPath();ctx.arc(813,87,5,0,Math.PI*2);ctx.arc(834,103,8,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#344454";ctx.beginPath();ctx.moveTo(0,385);ctx.lineTo(114,289);ctx.lineTo(220,374);ctx.lineTo(358,280);ctx.lineTo(474,386);ctx.lineTo(596,321);ctx.lineTo(706,389);ctx.lineTo(832,296);ctx.lineTo(1000,388);ctx.lineTo(1000,500);ctx.lineTo(0,500);ctx.fill();
+      ctx.fillStyle="#b78353";ctx.fillRect(0,ground,W,H-ground);
+      ctx.fillStyle="#d9a46a";ctx.fillRect(0,ground,W,5);
+      for(let i=0;i<44;i++){const x=(i*83)%W,y=ground+12+(i*37)%55;ctx.fillStyle=i%3?"#76533e55":"#e4b77b55";ctx.fillRect(x,y,rand(4,14),2);}
+      // distant wreckage silhouette
+      ctx.fillStyle="#283442";ctx.fillRect(9,360,30,34);ctx.fillRect(24,345,10,18);ctx.fillRect(46,377,55,17);
+    }
+    function drawSling(){
+      // rear fork and leather sling
+      ctx.strokeStyle="#563b2d";ctx.lineWidth=12;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(sling.x-5,ground);ctx.lineTo(sling.x-3,sling.y+20);ctx.lineTo(sling.x-24,sling.y-24);ctx.moveTo(sling.x+1,sling.y+20);ctx.lineTo(sling.x+20,sling.y-24);ctx.stroke();
+      ctx.strokeStyle="#a77a4e";ctx.lineWidth=4;ctx.beginPath();const p=dragging?drag:(active&&active.life<.25?{x:sling.x-active.vx*3,y:sling.y-active.vy*3}:null);if(p){ctx.moveTo(sling.x-24,sling.y-24);ctx.lineTo(p.x,p.y);ctx.lineTo(sling.x+20,sling.y-24);ctx.stroke();}
+      ctx.fillStyle="#342c2a";ctx.fillRect(sling.x-31,ground-2,62,8);
+    }
+    function drawMarine(x,y,r,spin=0,ghost=false){
+      ctx.save();ctx.translate(x,y);ctx.rotate(spin);ctx.scale(r/20,r/20);ctx.globalAlpha=ghost?.44:1;
+      // Rogal Dorn-inspired: Imperial Fists yellow plate, bare blond head and crimson cloak.
+      ctx.fillStyle="#7b2928";ctx.beginPath();ctx.moveTo(-7,-8);ctx.lineTo(-18,-10);ctx.lineTo(-25,12);ctx.lineTo(-13,9);ctx.lineTo(-9,15);ctx.lineTo(1,8);ctx.closePath();ctx.fill();
+      ctx.strokeStyle="#e2b95b";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(-8,-4);ctx.lineTo(-21,8);ctx.stroke();
+      rr(-17,-5,8,18,3,"#735331","#332b22");rr(-16,-11,6,7,2,"#d0a23f","#44351e");
+      ctx.fillStyle="#aeb7ae";ctx.fillRect(-15,-9,2,4);ctx.fillRect(-11,-9,2,4);
+      // Heavy yellow greaves and broad, layered breastplate.
+      rr(-12,10,11,10,3,"#d4a92f","#583e1e");rr(1,10,11,10,3,"#e0b636","#583e1e");
+      ctx.fillStyle="#efc94b";ctx.beginPath();ctx.moveTo(-12,-2);ctx.lineTo(-8,-7);ctx.lineTo(8,-7);ctx.lineTo(13,-1);ctx.lineTo(10,12);ctx.lineTo(0,16);ctx.lineTo(-10,12);ctx.closePath();ctx.fill();
+      ctx.strokeStyle="#fff0a0";ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-8,-1);ctx.lineTo(0,3);ctx.lineTo(8,-1);ctx.stroke();
+      ctx.fillStyle="#7c2528";ctx.beginPath();ctx.moveTo(0,-1);ctx.lineTo(2,3);ctx.lineTo(0,8);ctx.lineTo(-2,3);ctx.closePath();ctx.fill();
+      ctx.beginPath();ctx.moveTo(-2,2);ctx.lineTo(-8,0);ctx.lineTo(-5,4);ctx.lineTo(-9,5);ctx.lineTo(-2,6);ctx.fill();
+      ctx.beginPath();ctx.moveTo(2,2);ctx.lineTo(8,0);ctx.lineTo(5,4);ctx.lineTo(9,5);ctx.lineTo(2,6);ctx.fill();
+      // Imperial Fists shoulder: black clenched-fist badge on a gold pauldron.
+      ctx.fillStyle="#6e4c20";ctx.beginPath();ctx.ellipse(-12,1,8,10,-.2,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#f1ca42";ctx.beginPath();ctx.ellipse(-12,1,6.5,8.4,-.2,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="#684a20";ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle="#27251f";ctx.fillRect(-14,-2,4,5);ctx.fillRect(-13,-4,3,2);ctx.fillRect(-11,-3,2,4);ctx.fillRect(-10,-1,2,3);
+      // Unhelmeted, square-jawed face and Dorn's swept-back golden hair.
+      ctx.fillStyle="#c98f5b";ctx.beginPath();ctx.moveTo(-8,-14);ctx.lineTo(-5,-19);ctx.lineTo(5,-19);ctx.lineTo(10,-13);ctx.lineTo(9,-5);ctx.lineTo(5,-1);ctx.lineTo(-5,-1);ctx.lineTo(-9,-6);ctx.closePath();ctx.fill();
+      ctx.fillStyle="#e6bd48";ctx.beginPath();ctx.moveTo(-9,-12);ctx.lineTo(-12,-20);ctx.lineTo(-6,-18);ctx.lineTo(-2,-23);ctx.lineTo(0,-19);ctx.lineTo(8,-21);ctx.lineTo(6,-15);ctx.lineTo(10,-12);ctx.lineTo(7,-9);ctx.lineTo(-6,-10);ctx.closePath();ctx.fill();
+      ctx.strokeStyle="#9b6a2d";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-7,-18);ctx.lineTo(-2,-15);ctx.moveTo(1,-20);ctx.lineTo(3,-15);ctx.moveTo(7,-18);ctx.lineTo(5,-14);ctx.stroke();
+      ctx.fillStyle="#302b25";ctx.fillRect(-6,-11,5,1.7);ctx.fillRect(2,-11,5,1.7);
+      ctx.fillStyle="#eee0bd";ctx.fillRect(-5,-9,3,1.2);ctx.fillRect(3,-9,3,1.2);
+      ctx.fillStyle="#382b25";ctx.beginPath();ctx.moveTo(-7,-5);ctx.lineTo(-4,-3);ctx.lineTo(0,-4);ctx.lineTo(4,-3);ctx.lineTo(7,-5);ctx.lineTo(5,-1);ctx.lineTo(-5,-1);ctx.closePath();ctx.fill();
+      ctx.fillStyle="#d4a160";ctx.fillRect(-2,-7,4,2);
+      // Clenched power fist and a compact bolt pistol.
+      rr(8,4,12,10,3,"#e2b538","#68491c");ctx.fillStyle="#fff0a0";ctx.fillRect(10,5,6,1.5);ctx.fillRect(10,8,6,1.5);
+      rr(16,7,12,5,2,"#353a3c","#141a1d");ctx.fillStyle="#bcb8a4";ctx.fillRect(26,8,4,3);ctx.fillStyle="#b18839";ctx.fillRect(19,6,4,1.5);
+      ctx.restore();
+    }
+    function drawOrk(o){
+      if(o.dead)return;ctx.save();ctx.translate(o.x,o.y+Math.sin(o.wave)*1.4);
+      ctx.fillStyle="#425c32";ctx.beginPath();ctx.ellipse(0,4,o.r*.9,o.r,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#79a943";ctx.beginPath();ctx.arc(0,-o.r*.15,o.r*.75,0,Math.PI*2);ctx.fill();
+      // ears and rusty helmet
+      ctx.fillStyle="#638c38";ctx.beginPath();ctx.moveTo(-o.r*.55,-o.r*.4);ctx.lineTo(-o.r*1.14,-o.r*.75);ctx.lineTo(-o.r*.8,-o.r*.05);ctx.fill();ctx.beginPath();ctx.moveTo(o.r*.55,-o.r*.4);ctx.lineTo(o.r*1.14,-o.r*.75);ctx.lineTo(o.r*.8,-o.r*.05);ctx.fill();
+      ctx.fillStyle=o.boss?"#96543e":"#826344";ctx.beginPath();ctx.moveTo(-o.r*.8,-o.r*.34);ctx.lineTo(-o.r*.62,-o.r*.95);ctx.lineTo(o.r*.6,-o.r*.95);ctx.lineTo(o.r*.83,-o.r*.32);ctx.closePath();ctx.fill();
+      ctx.fillStyle="#f5e5bd";ctx.beginPath();ctx.moveTo(-o.r*.37,o.r*.1);ctx.lineTo(-o.r*.13,o.r*.54);ctx.lineTo(-o.r*.08,o.r*.09);ctx.fill();ctx.beginPath();ctx.moveTo(o.r*.14,o.r*.1);ctx.lineTo(o.r*.38,o.r*.52);ctx.lineTo(o.r*.35,o.r*.08);ctx.fill();
+      ctx.fillStyle="#fff1c9";ctx.fillRect(-o.r*.48,-o.r*.23,7,5);ctx.fillRect(o.r*.16,-o.r*.23,7,5);ctx.fillStyle="#d64f35";ctx.fillRect(-o.r*.37,-o.r*.22,3,4);ctx.fillRect(o.r*.27,-o.r*.22,3,4);
+      if(o.boss){ctx.fillStyle="#433c32";ctx.fillRect(-o.r*.75,-o.r*1.04,o.r*1.5,5);ctx.fillStyle="#e0bd62";ctx.fillRect(-3,-o.r*.95,6,6);}
+      ctx.restore();
+    }
+    function drawBlock(b){
+      if(b.dead)return;const col=b.kind==="metal"?"#647783":b.kind==="stone"?"#71695e":"#9a6843";rr(b.x,b.y,b.w,b.h,3,b.flash>0?"#fff0b0":col,"#26313b");
+      if(b.kind==="wood"){ctx.strokeStyle="#d9a66b88";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(b.x+5,b.y+b.h*.32);ctx.lineTo(b.x+b.w-5,b.y+b.h*.32);ctx.moveTo(b.x+5,b.y+b.h*.72);ctx.lineTo(b.x+b.w-5,b.y+b.h*.72);ctx.stroke();}
+      if(b.kind==="metal"){ctx.fillStyle="#b4c0c0";for(let y=b.y+7;y<b.y+b.h-3;y+=14){ctx.beginPath();ctx.arc(b.x+b.w/2,y,1.8,0,Math.PI*2);ctx.fill();}}
+      if(b.kind==="stone"){ctx.strokeStyle="#aaa18e";ctx.strokeRect(b.x+4,b.y+4,b.w-8,b.h-8);}
+    }
+    function draw(){
+      ctx.save();if(shake>0)ctx.translate(rand(-shake,shake),rand(-shake,shake));background();
+      // tiny warplane streaks
+      ctx.strokeStyle="#fff2c055";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(315,103);ctx.lineTo(362,95);ctx.moveTo(344,116);ctx.lineTo(372,111);ctx.stroke();
+      drawSling();
+      for(const b of blocks)drawBlock(b);
+      for(const o of orks)drawOrk(o);
+      for(const s of shots)if(s.life>=0)drawMarine(s.x,s.y,s.r,s.spin);
+      if(dragging){drawMarine(drag.x,drag.y,20);ctx.setLineDash([5,7]);ctx.strokeStyle="#fff6d8cc";ctx.lineWidth=2;ctx.beginPath();let x=sling.x,y=sling.y,vx=(sling.x-drag.x)*6.6,vy=(sling.y-drag.y)*6.6;ctx.moveTo(x,y);for(let i=0;i<48;i++){const step=.055;vx*=Math.pow(.9995,step*60);vy+=410*step;x+=vx*step;y+=vy*step;if(y>ground)break;ctx.lineTo(x,y);}ctx.stroke();ctx.setLineDash([]);}
+      for(const p of particles){ctx.globalAlpha=clamp(p.life/p.max,0,1);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;
+      ctx.restore();
+    }
+    function frame(t){const dt=(t-last)/1000||0;last=t;update(dt);draw();requestAnimationFrame(frame);}
+    reset(true);requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
